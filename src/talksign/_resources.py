@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any, cast
 
 from . import _requests as r
@@ -15,6 +15,7 @@ from .types import (
     AvatarResponse,
     AvatarsResponse,
     Balance,
+    BrowserToken,
     DeleteResponse,
     GlossResponse,
     Job,
@@ -165,11 +166,13 @@ class SpeechToSign(_Sync):
 
 
 class Avatars(_Sync):
-    def list(self) -> AvatarsResponse:
-        return cast(AvatarsResponse, self._client.request(r.avatars_list()))
+    def list(self, *, language: str | None = None) -> AvatarsResponse:
+        """Every avatar you can use, each with ``idle`` (signed idle-loop URL or ``None``). Free."""
+        return cast(AvatarsResponse, self._client.request(r.avatars_list(language)))
 
-    def get(self, avatar_id: str) -> AvatarResponse:
-        return cast(AvatarResponse, self._client.request(r.avatars_get(avatar_id)))
+    def get(self, avatar_id: str, *, language: str | None = None) -> AvatarResponse:
+        """One avatar (preset id like ``arthur`` or your custom id), with ``idle``. Free."""
+        return cast(AvatarResponse, self._client.request(r.avatars_get(avatar_id, language)))
 
     def create(
         self,
@@ -396,6 +399,20 @@ class BalanceResource(_Sync):
         return self.retrieve(**kwargs)
 
 
+class Tokens(_Sync):
+    """Short-lived browser tokens (``tst_…``): mint on your server, hand to a web page."""
+
+    def create(
+        self,
+        *,
+        expires_in: int | None = None,
+        allowed_origins: Sequence[str] | None = None,
+        scopes: Sequence[str] | None = None,
+    ) -> BrowserToken:
+        """Mints a token (60–3600 s, default 600). Set ``allowed_origins`` in production. Free."""
+        return cast(BrowserToken, self._client.request(r.tokens_create(expires_in, allowed_origins, scopes)))
+
+
 # ======================================================================
 # Async
 # ======================================================================
@@ -519,11 +536,13 @@ class AsyncSpeechToSign(_Async):
 
 
 class AsyncAvatars(_Async):
-    async def list(self) -> AvatarsResponse:
-        return cast(AvatarsResponse, await self._client.request(r.avatars_list()))
+    async def list(self, *, language: str | None = None) -> AvatarsResponse:
+        """Every avatar you can use, each with ``idle`` (signed idle-loop URL or ``None``). Free."""
+        return cast(AvatarsResponse, await self._client.request(r.avatars_list(language)))
 
-    async def get(self, avatar_id: str) -> AvatarResponse:
-        return cast(AvatarResponse, await self._client.request(r.avatars_get(avatar_id)))
+    async def get(self, avatar_id: str, *, language: str | None = None) -> AvatarResponse:
+        """One avatar (preset id like ``arthur`` or your custom id), with ``idle``. Free."""
+        return cast(AvatarResponse, await self._client.request(r.avatars_get(avatar_id, language)))
 
     async def create(
         self,
@@ -740,3 +759,17 @@ class AsyncBalanceResource(_Async):
     async def __call__(self, **kwargs: Any) -> Any:
         """Shortcut for ``retrieve()``."""
         return await self.retrieve(**kwargs)
+
+
+class AsyncTokens(_Async):
+    """Short-lived browser tokens (``tst_…``): mint on your server, hand to a web page."""
+
+    async def create(
+        self,
+        *,
+        expires_in: int | None = None,
+        allowed_origins: Sequence[str] | None = None,
+        scopes: Sequence[str] | None = None,
+    ) -> BrowserToken:
+        """Mints a token (60–3600 s, default 600). Set ``allowed_origins`` in production. Free."""
+        return cast(BrowserToken, await self._client.request(r.tokens_create(expires_in, allowed_origins, scopes)))

@@ -188,3 +188,34 @@ async def test_frame_source_realtime_pacing(clips):
 def test_bad_args():
     with pytest.raises(ValueError):
         EchoFrameSource(None, fps=0)  # type: ignore[arg-type]
+
+
+@respx.mock
+async def test_offline_waits_for_signing_never_pads_with_filler(clips):
+    """realtime=False (offline render): no idle/background frames while a sentence is in flight."""
+    mock_cdn(clips)
+    respx.get(BASE + "/v1/avatars/arthur").mock(
+        return_value=httpx.Response(200, json={"success": True, "data": {"idle": {"url": f"{CDN}/idle.mp4?sig=1"}}})
+    )
+    respx.post(RT).mock(side_effect=realtime_response(["red", "blue"], delay=0.3))
+    async with AsyncTalksign(api_key=KEY, base_url=BASE) as c:
+        source = EchoFrameSource(c.echo.stream(), width=32, height=32, crossfade_ms=0, realtime=False)
+        source.push_text("red blue.")
+        source.flush()
+        frames = [color_of(f) for f in await take(source, 12)]
+        await source.aclose()
+    assert frames[0] == "red", frames  # waited for the clip instead of emitting filler
+    assert "white" not in frames and frames.count("red") == 6 and frames.count("blue") == 6
+
+
+@respx.mock
+async def test_offline_idle_from_avatar_before_any_text(clips):
+    mock_cdn(clips)
+    respx.get(BASE + "/v1/avatars/arthur").mock(
+        return_value=httpx.Response(200, json={"success": True, "data": {"idle": {"url": f"{CDN}/idle.mp4?sig=1"}}})
+    )
+    async with AsyncTalksign(api_key=KEY, base_url=BASE) as c:
+        source = EchoFrameSource(c.echo.stream(), width=32, height=32, crossfade_ms=0, realtime=False)
+        frames = [color_of(f) for f in await take(source, 3)]
+        await source.aclose()
+    assert frames == ["black"] * 3  # the avatar's idle loop from frame 1, no paid call

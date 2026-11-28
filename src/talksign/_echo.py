@@ -12,7 +12,7 @@ from ._splitter import SentenceSplitter
 from .types import Clip, IdleClip, RealtimeResponse, Usage
 
 if TYPE_CHECKING:
-    from ._resources import AsyncSpeechToSign
+    from ._resources import AsyncAvatars, AsyncSpeechToSign
 
 __all__ = [
     "ClipEvent",
@@ -66,13 +66,15 @@ class ClipEvent:
 
 @dataclass(frozen=True, kw_only=True)
 class IdleEvent:
-    """Nothing left to sign (``reason="drained"``) or the stream was interrupted.
+    """The avatar should show its idle loop.
 
-    ``idle`` is the avatar's latest rest-pose loop (``None`` until the first sentence answered).
+    ``reason``: ``"ready"`` (the idle loop was fetched at start, before any sentence),
+    ``"drained"`` (nothing left to sign) or ``"interrupt"``. ``idle`` is the latest rest-pose loop
+    (``None`` when the avatar has none).
     """
 
     idle: IdleClip | None
-    reason: Literal["drained", "interrupt"]
+    reason: Literal["ready", "drained", "interrupt"]
     type: Literal["idle"] = field(default="idle", init=False)
 
 
@@ -136,7 +138,12 @@ class EchoStream:
         idle_flush: float = 1.2,
         prefetch: int = 1,
         on_close: Callable[[], Awaitable[None]] | None = None,
+        avatars: AsyncAvatars | None = None,
+        chunking: Literal["sentence", "full"] = "sentence",
+        first_chunk_chars: int = 40,
     ) -> None:
+        if chunking not in ("sentence", "full"):
+            raise ValueError('chunking must be "sentence" or "full"')
         self.avatar = avatar
         self.language = language
         self.model = model
@@ -145,7 +152,11 @@ class EchoStream:
         self.prefetch = max(0, int(prefetch))
         self._api = speech_to_sign
         self._on_close = on_close
-        self._splitter = SentenceSplitter(max_chars)
+        self.chunking = chunking
+        self._avatars = avatars
+        self._idle_task: asyncio.Task[None] | None = None
+        self._full: list[str] = []
+        self._splitter = SentenceSplitter(max_chars, max(0, int(first_chunk_chars or 0)))
         self._pending: deque[_Item] = deque()
         self._events: asyncio.Queue[object] = asyncio.Queue()
         self._wake = asyncio.Event()
@@ -167,12 +178,32 @@ class EchoStream:
     def closed(self) -> bool:
         return self._closing
 
+    @property
+    def busy(self) -> bool:
+        """True while signing work is pending: sentences in flight, undelivered events, or buffered text
+        that the pause timer will send. (Unflushed text in ``chunking="full"`` mode does not count.)"""
+        if self._finished and self._events.empty():
+            return False
+        buffered = self._timer is not None and bool(self._splitter.pending.strip())
+        return bool(self._pending) or not self._events.empty() or buffered
+
+    async def wait_idle_fetched(self) -> IdleClip | None:
+        """Waits for the start-up idle-loop fetch (if any) and returns :attr:`idle`."""
+        self._ensure_worker()
+        if self._idle_task is not None and not self._idle_task.done():
+            await asyncio.wait({self._idle_task})
+        return self._idle
+
     def push_text(self, chunk: str) -> None:
         """Adds streamed text (any size: a token, a word, a paragraph). Must be called inside a running loop."""
         if self._closing:
             raise RuntimeError("EchoStream is closed")
         loop = asyncio.get_running_loop()
         self._ensure_worker()
+        if self.chunking == "full":
+            if chunk:
+                self._full.append(chunk)
+            return
         for sentence in self._splitter.push(chunk):
             self._enqueue(sentence)
         self._cancel_timer()
@@ -180,8 +211,17 @@ class EchoStream:
             self._timer = loop.call_later(self.idle_flush, self._on_pause)
 
     def flush(self) -> None:
-        """Sends any buffered partial sentence now (e.g. when the agent's turn ends)."""
+        """Sends any buffered partial sentence now (e.g. when the agent's turn ends).
+
+        In ``chunking="full"`` mode this sends everything pushed since the last flush as one call.
+        """
         self._cancel_timer()
+        if self.chunking == "full":
+            text, self._full = " ".join("".join(self._full).split()), []
+            if any(c.isalnum() for c in text):
+                self._ensure_worker()
+                self._enqueue(text)
+            return
         sentence = self._splitter.flush()
         if sentence:
             self._ensure_worker()
@@ -191,6 +231,7 @@ class EchoStream:
         """Stops signing now: aborts in-flight requests, drops queued text and clips, emits ``idle``."""
         self._cancel_timer()
         self._splitter.clear()
+        self._full = []
         for item in self._pending:
             if item.task is not None and not item.task.done():
                 item.task.cancel()
@@ -251,7 +292,24 @@ class EchoStream:
     # -- internals ----------------------------------------------------------
     def _ensure_worker(self) -> None:
         if self._worker is None and not self._closing:
-            self._worker = asyncio.get_running_loop().create_task(self._run(), name="talksign-echo-stream")
+            loop = asyncio.get_running_loop()
+            if self._avatars is not None and self._idle_task is None:
+                self._idle_task = loop.create_task(self._fetch_idle(), name="talksign-echo-idle")
+            self._worker = loop.create_task(self._run(), name="talksign-echo-stream")
+
+    async def _fetch_idle(self) -> None:
+        """One free GET /v1/avatars/{id}: the idle loop, so players show the avatar before the first sentence."""
+        try:
+            assert self._avatars is not None
+            res = await self._avatars.get(self.avatar, language=self.language)
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001 - best effort; the first realtime answer also carries idle
+            return
+        idle = (res.get("data") or {}).get("idle") if isinstance(res, Mapping) else None
+        if idle and idle.get("url") and self._idle is None and not self._finished:
+            self._idle = idle
+            self._events.put_nowait(IdleEvent(idle=idle, reason="ready"))
 
     def _cancel_timer(self) -> None:
         if self._timer is not None:
@@ -318,6 +376,8 @@ class EchoStream:
             for item in self._pending:
                 if item.task is not None:
                     item.task.cancel()
+            if self._idle_task is not None and not self._idle_task.done():
+                self._idle_task.cancel()
             self._finish()
 
     def _deliver(self, item: _Item, response: RealtimeResponse) -> None:

@@ -507,6 +507,8 @@ class EchoFrameSource:
     async def _next_frame(self) -> Frame:
         for _ in range(64):  # bounded: each pass either returns a frame or advances state
             if self._word is None:
+                if not self.realtime and not self._head_ready() and await self._wait_for_work():
+                    continue
                 if self._head_ready():
                     self._word = self._queue.popleft()
                     self._start_fade()  # idle -> signing
@@ -527,6 +529,9 @@ class EchoFrameSource:
                 self._word = None
                 continue
             if state is False:
+                if not self.realtime:  # offline: wait for the download, never pad with filler
+                    await self._await_seg(seg)
+                    continue
                 self._hold += 1
                 return self._last
             reader = self._reader_for(seg)
@@ -548,6 +553,9 @@ class EchoFrameSource:
                     self._start_fade()
                 continue
             if self._queue:
+                if not self.realtime:
+                    await self._await_seg(self._queue[0].segments[0])
+                    continue
                 self._hold = 1  # next word is downloading: hold
                 return self._last
             self._start_fade()  # signing -> idle
@@ -555,12 +563,37 @@ class EchoFrameSource:
             continue
         return self._last
 
+    @staticmethod
+    async def _await_seg(seg: _Segment) -> None:
+        if seg.task is not None and not seg.task.done():
+            await asyncio.wait({seg.task})
+
+    async def _wait_for_work(self) -> bool:
+        """Offline mode: waits while sentences are in flight or the head word downloads.
+
+        Returns True when there is a word to play (or a failed one to drop), False when nothing is pending."""
+        while not self._closed:
+            if self._queue:
+                await self._await_seg(self._queue[0].segments[0])
+                return True
+            if self._stream_done or not self.stream.busy:
+                return False
+            await asyncio.sleep(0.005)  # the event consumer is turning responses into words
+        return False
+
     async def _idle_frame(self) -> Frame:
+        if self._idle_url is None and not self.realtime:
+            idle = await self.stream.wait_idle_fetched()  # offline: show the avatar, not a blank, from frame 1
+            if idle and idle.get("url") and self._idle_url is None:
+                self._set_idle(idle["url"])
         if self._idle_url is None:
             return self._last if self._last is not self._blank else self._blank
         if self._idle_task is None:
             self._idle_task = asyncio.get_running_loop().create_task(self.cache.get(self._idle_url))
         if not self._idle_task.done():
+            if not self.realtime:
+                await asyncio.wait({self._idle_task})
+                return await self._idle_frame()
             return self._last
         if self._idle_task.cancelled() or self._idle_task.exception() is not None:
             self._idle_task = None

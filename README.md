@@ -79,10 +79,41 @@ async def main():
 asyncio.run(main())
 ```
 
-Events: `sentence` (has `glosses`, `usage`, `has_missing`), `clip` (in order; clips without a URL are skipped), `interrupted`, `idle` (nothing left, or after an interrupt), `error` (a sentence failed and was
+Events: `sentence` (has `glosses`, `usage`, `has_missing`), `clip` (in order; clips without a URL are skipped), `interrupted`, `idle` (`reason`: `ready` = the avatar's idle loop fetched at start with one free
+`GET /v1/avatars/{id}`, so you can show the avatar before the first sentence; `drained`; `interrupt`), `error` (a sentence failed and was
 skipped), `done`. Call `stream.interrupt()` when the user barges in: in-flight calls are aborted and the queue is dropped.
 
 Each word's clip plays `in_url` → `url` from `active_start_s` to `active_end_s` → `out_url`; loop the `idle` clip in between.
+
+Options of `echo.stream(...)`:
+
+- `chunking="sentence"` (default) signs each sentence as soon as it is complete. `chunking="full"` buffers everything
+  until `flush()` / close and signs it in one call (fewer calls, later start).
+- `first_chunk_chars=40` (default): the first piece of each reply may be cut at a comma or clause once it has 40
+  characters, so the avatar starts sooner. `0` turns it off.
+- `fetch_idle=True` (default): fetch the avatar's idle loop at start (free). `False` skips it.
+
+## Avatars and their idle loop
+
+```python
+avatar = client.avatars.get("arthur")       # free
+idle = avatar["data"]["idle"]               # {"url": ..., "expires_at": ...} or None
+```
+
+Every avatar from `avatars.list()` / `avatars.get()` carries `idle`, a short-lived signed URL of its idle loop.
+
+## Browser apps: short-lived tokens
+
+Never put your secret key in a web page. Mint a short-lived token on your server and hand it to the page:
+
+```python
+token = client.tokens.create(expires_in=600, allowed_origins=["https://app.example.com"])
+# -> {"token": "tst_…", "expires_at": "…", "scopes": ["sign:realtime", "avatars:read"], ...}
+```
+
+The token can only call `POST /v1/speech-to-sign/realtime` and `GET /v1/avatars[/{id}]`, bills your wallet like the
+key, and ends when the key is revoked. Set `allowed_origins` in production. In the page, use the JavaScript SDK
+(`new Talksign({ token })`).
 
 ## Video frames (for video pipelines and agent plugins)
 
@@ -98,6 +129,9 @@ async for frame in source:  # numpy uint8 array (720, 1280, 3), RGB, at 30 FPS
 
 It loops the idle clip while nothing is signing, crossfades between clips (150 ms), downloads clips with bounded
 concurrency and an LRU cache, and decodes in a worker thread. `source.interrupt()` returns to idle at once.
+The idle loop is fetched at start (free), so the avatar is visible from the first frame. With `realtime=False`
+(offline rendering) frames are produced as fast as possible and never padded with idle/background frames while a
+sentence is still being fetched or downloaded.
 
 ## Errors and retries
 

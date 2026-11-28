@@ -17,6 +17,7 @@ __all__ = [
     "AvatarsResponse",
     "Balance",
     "BalanceLot",
+    "BrowserToken",
     "Clip",
     "ClipTransition",
     "DeleteResponse",
@@ -170,6 +171,9 @@ class Avatar(TypedDict, total=False):
     preview_url: str | None
     paused: bool
     preparing_languages: list[str]
+    idle: IdleClip | None
+    """The avatar's idle loop (signed URL, short-lived) or ``None``. Show it before the first sentence."""
+    coming_soon: bool
 
 
 class AvatarsData(TypedDict, total=False):
@@ -187,6 +191,15 @@ class AvatarResponse(TypedDict, total=False):
     success: bool
     data: Avatar
     warnings: list[Warning]
+
+
+class BrowserToken(TypedDict, total=False):
+    object: Literal["token"]
+    token: str
+    expires_at: str
+    expires_in: int
+    scopes: list[str]
+    allowed_origins: list[str] | None
 
 
 class AvatarQualityCheck(TypedDict, total=False):
@@ -353,6 +366,8 @@ class UsageList(TypedDict, total=False):
 class BalanceLot(TypedDict, total=False):
     remaining_usd: float
     expires_at: str
+    label: str
+    """``"Welcome credit"`` for the one-time welcome credit."""
 
 
 class Balance(TypedDict, total=False):

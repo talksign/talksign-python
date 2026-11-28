@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 import httpx
 
@@ -17,6 +17,7 @@ from ._resources import (
     AsyncSignToSpeech,
     AsyncSpeechToSign,
     AsyncSpeechToSpeech,
+    AsyncTokens,
     AsyncUploads,
     AsyncUsageResource,
     AsyncVoiceResource,
@@ -28,6 +29,7 @@ from ._resources import (
     SignToSpeech,
     SpeechToSign,
     SpeechToSpeech,
+    Tokens,
     Uploads,
     UsageResource,
     VoiceResource,
@@ -73,6 +75,7 @@ class Talksign(SyncHTTP):
         self.models = Models(self)
         self.usage = UsageResource(self)
         self.balance = BalanceResource(self)
+        self.tokens = Tokens(self)
         self.echo = Echo(self)
 
     def warmup(self) -> Warmup:
@@ -122,6 +125,7 @@ class AsyncTalksign(AsyncHTTP):
         self.models = AsyncModels(self)
         self.usage = AsyncUsageResource(self)
         self.balance = AsyncBalanceResource(self)
+        self.tokens = AsyncTokens(self)
         self.echo = AsyncEcho(self)
 
     async def warmup(self) -> Warmup:
@@ -146,6 +150,12 @@ _STREAM_DOC = """Opens a live :class:`EchoStream`.
         max_chars: force a sentence cut after this many characters.
         idle_flush: force a cut after this many seconds without new text.
         prefetch: how many sentences to request ahead of the one being delivered.
+        chunking: ``"sentence"`` (default: one call per sentence, lowest latency) or ``"full"`` (buffer
+            everything until :meth:`EchoStream.flush` / close and sign it in one call).
+        first_chunk_chars: in ``"sentence"`` mode, let the first piece of each reply be cut at a comma /
+            clause boundary once it has this many characters, so the avatar starts sooner. ``0`` = off.
+        fetch_idle: fetch the avatar's idle loop at start (one free ``GET /v1/avatars/{id}``), so a player
+            can show the avatar before the first sentence. An ``idle`` event with ``reason="ready"`` follows.
 """
 
 
@@ -163,9 +173,15 @@ class AsyncEcho:
         max_chars: int = 120,
         idle_flush: float = 1.2,
         prefetch: int = 1,
+        chunking: Literal["sentence", "full"] = "sentence",
+        first_chunk_chars: int = 40,
+        fetch_idle: bool = True,
     ) -> EchoStream:
         return EchoStream(
             self._client.speech_to_sign,
+            avatars=self._client.avatars if fetch_idle else None,
+            chunking=chunking,
+            first_chunk_chars=first_chunk_chars,
             avatar=avatar,
             language=language,
             model=model,
@@ -194,6 +210,9 @@ class Echo:
         max_chars: int = 120,
         idle_flush: float = 1.2,
         prefetch: int = 1,
+        chunking: Literal["sentence", "full"] = "sentence",
+        first_chunk_chars: int = 40,
+        fetch_idle: bool = True,
     ) -> EchoStream:
         c = self._client
         aclient = AsyncTalksign(
@@ -205,6 +224,9 @@ class Echo:
         )
         return EchoStream(
             aclient.speech_to_sign,
+            avatars=aclient.avatars if fetch_idle else None,
+            chunking=chunking,
+            first_chunk_chars=first_chunk_chars,
             avatar=avatar,
             language=language,
             model=model,

@@ -126,12 +126,12 @@ def video(request_id: str, *, timeout: float | None) -> Req:
 
 
 # -- avatars --------------------------------------------------------------
-def avatars_list() -> Req:
-    return Req("GET", "/avatars")
+def avatars_list(language: str | None = None) -> Req:
+    return Req("GET", "/avatars", params=clean({"language": language}) or None)
 
 
-def avatars_get(avatar_id: str) -> Req:
-    return Req("GET", f"/avatars/{_p(avatar_id)}")
+def avatars_get(avatar_id: str, language: str | None = None) -> Req:
+    return Req("GET", f"/avatars/{_p(avatar_id)}", params=clean({"language": language}) or None)
 
 
 def avatars_create(
@@ -285,6 +285,17 @@ def usage_list(from_: str | int | None, to: str | int | None, limit: int | None,
     return Req(
         "GET", "/usage", params=clean({"from": from_, "to": to, "limit": limit, "starting_after": starting_after})
     )
+
+
+def tokens_create(expires_in: int | None, allowed_origins: Sequence[str] | None, scopes: Sequence[str] | None) -> Req:
+    body = clean(
+        {
+            "expires_in": expires_in,
+            "allowed_origins": list(allowed_origins) if allowed_origins is not None else None,
+            "scopes": list(scopes) if scopes is not None else None,
+        }
+    )
+    return Req("POST", "/tokens", json=body)
 
 
 def balance() -> Req:
