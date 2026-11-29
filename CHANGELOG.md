@@ -9,6 +9,7 @@
 - `EchoFrameSource.start()`: begin the idle lookup/download at session start (iteration calls it too).
 - `EchoFrameSource(poster=...)`: image/clip bytes, an RGB array or a URL shown before the idle loop is ready.
 - `talksign.video.first_frame()`: decode just the first frame of a clip or image.
+- Fix: a clip reader closed while its worker thread was still decoding could crash the process (rare segfault).
 
 ## 0.2.0 (unreleased)
 
