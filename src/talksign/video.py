@@ -168,6 +168,11 @@ class _Reader:
 # ----------------------------------------------------------------------------
 # Downloads
 # ----------------------------------------------------------------------------
+def _consume_exception(fut: asyncio.Future[Any]) -> None:
+    if not fut.cancelled():
+        fut.exception()
+
+
 class ClipCache:
     """Downloads clip URLs with bounded concurrency into a small LRU cache.
 
@@ -208,8 +213,17 @@ class ClipCache:
         fut = self._inflight.get(k)
         if fut is None:
             fut = asyncio.get_running_loop().create_task(self._download(url, k))
+            fut.add_done_callback(_consume_exception)  # a prefetch nobody awaits (e.g. after interrupt) stays quiet
             self._inflight[k] = fut
         return await asyncio.shield(fut)
+
+    async def aclose(self) -> None:
+        """Cancels downloads still in flight (call before closing the HTTP client)."""
+        pending = list(self._inflight.values())
+        for fut in pending:
+            fut.cancel()
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
 
     async def _download(self, url: str, k: str) -> bytes:
         try:
@@ -375,6 +389,7 @@ class EchoFrameSource:
             self._idle_reader.close()
         if self._idle_task is not None:
             self._idle_task.cancel()
+        await self.cache.aclose()
         if self._own_http:
             await self._http.aclose()
 

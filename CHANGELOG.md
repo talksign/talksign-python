@@ -2,6 +2,8 @@
 
 ## 0.2.0 (unreleased)
 
+- `EchoFrameSource.aclose()` cancels clip downloads still in flight before closing its HTTP client (no more
+  "Task exception was never retrieved" after an interrupt or shutdown); new `ClipCache.aclose()`.
 - `client.tokens.create(expires_in=, allowed_origins=, scopes=)`: short-lived browser tokens (`tst_…`) for web pages.
 - Avatars carry `idle` (signed idle-loop URL); `avatars.list/get` take `language=`.
 - `echo.stream()` fetches the avatar's idle loop at start (one free call; `idle` event with `reason="ready"`), so
