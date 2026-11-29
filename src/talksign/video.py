@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import io
+import threading
 from collections import OrderedDict, deque
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -169,10 +170,17 @@ class _Reader:
         self._buf: deque[Frame] = deque()
         self._task: asyncio.Task[list[Frame]] | None = None
         self._done = False
+        self._lock = threading.Lock()  # the decoder is never touched by two threads at once
+
+    def _batch(self) -> list[Frame]:
+        with self._lock:
+            if self._done:
+                return []
+            return _next_batch(self._it, _BATCH)
 
     def prime(self) -> None:
         if self._task is None and not self._done:
-            self._task = asyncio.get_running_loop().create_task(asyncio.to_thread(_next_batch, self._it, _BATCH))
+            self._task = asyncio.get_running_loop().create_task(asyncio.to_thread(self._batch))
 
     async def next(self) -> Frame | None:
         while not self._buf:
@@ -194,10 +202,10 @@ class _Reader:
         self._done = True
         self._buf.clear()
         task, self._task = self._task, None
-        it = self._it
+        it, lock = self._it, self._lock
 
         def _close() -> None:
-            with contextlib.suppress(Exception):
+            with lock, contextlib.suppress(Exception):
                 it.close()  # type: ignore[attr-defined]
 
         if task is not None and not task.done():
