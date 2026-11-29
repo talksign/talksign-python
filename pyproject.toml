@@ -32,7 +32,10 @@ dev = ["pytest>=8", "pytest-asyncio>=0.23", "respx>=0.21", "ruff>=0.6", "mypy>=1
 
 [project.urls]
 Homepage = "https://talksign.co"
-Documentation = "https://developer.talksign.co/docs"
+Documentation = "https://github.com/talksign/talksign-python#readme"
+Repository = "https://github.com/talksign/talksign-python"
+Issues = "https://github.com/talksign/talksign-python/issues"
+Changelog = "https://github.com/talksign/talksign-python/blob/main/CHANGELOG.md"
 
 [tool.hatch.version]
 path = "src/talksign/_version.py"
