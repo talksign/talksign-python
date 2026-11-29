@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.1 (unreleased)
+
+- Faster first avatar frame: `EchoFrameSource` starts downloading the idle clip as soon as its URL is known and
+  shows the clip's first frame as a still while the rest downloads. Offline test (slow fake CDN, 0.15 s avatar
+  lookup): 86 background frames (~2.9 s) before the avatar → 8 frames (~0.27 s). Works for faststart MP4s; for
+  clips with `moov` at the end one small Range request for the tail is made.
+- `EchoFrameSource.start()`: begin the idle lookup/download at session start (iteration calls it too).
+- `EchoFrameSource(poster=...)`: image/clip bytes, an RGB array or a URL shown before the idle loop is ready.
+- `talksign.video.first_frame()`: decode just the first frame of a clip or image.
+
 ## 0.2.0 (unreleased)
 
 - `EchoFrameSource.aclose()` cancels clip downloads still in flight before closing its HTTP client (no more

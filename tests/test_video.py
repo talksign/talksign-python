@@ -8,7 +8,7 @@ import pytest
 import respx
 
 from talksign import AsyncTalksign
-from talksign.video import ClipCache, EchoFrameSource, decode_clip
+from talksign.video import ClipCache, EchoFrameSource, decode_clip, first_frame
 
 from .conftest import BASE, KEY
 
@@ -219,3 +219,107 @@ async def test_offline_idle_from_avatar_before_any_text(clips):
         frames = [color_of(f) for f in await take(source, 3)]
         await source.aclose()
     assert frames == ["black"] * 3  # the avatar's idle loop from frame 1, no paid call
+
+
+# -- fast first avatar frame (0.2.1) ------------------------------------------------
+def _slow_cdn(data: bytes, *, chunk: int = 8192, delay: float = 0.03, ranges: list | None = None):
+    async def body():
+        for i in range(0, len(data), chunk):
+            await asyncio.sleep(delay)
+            yield data[i : i + chunk]
+
+    def handler(req):
+        rg = req.headers.get("range")
+        if rg and ranges is not None:
+            a, b = map(int, rg.split("=")[1].split("-"))
+            ranges.append((a, b))
+            return httpx.Response(206, content=data[a : b + 1])
+        return httpx.Response(200, stream=body(), headers={"content-length": str(len(data))})
+
+    respx.get(url__startswith=CDN).mock(side_effect=handler)
+
+
+@pytest.fixture(scope="module")
+def big_idle(tmp_path_factory):
+    import subprocess
+
+    d = tmp_path_factory.mktemp("big")
+    end, fs = d / "end.mp4", d / "fs.mp4"
+    base = ["nice", "-n", "19", "ffmpeg", "-loglevel", "error", "-y"]
+    subprocess.run(
+        base
+        + [
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=160x160:rate=30",
+            "-t",
+            "2",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-b:v",
+            "1500k",
+            "-threads",
+            "1",
+            str(end),
+        ],
+        check=True,
+    )
+    subprocess.run(base + ["-i", str(end), "-c", "copy", "-movflags", "+faststart", str(fs)], check=True)
+    return {"end": end.read_bytes(), "fs": fs.read_bytes()}
+
+
+async def _blank_frames_before_avatar(data, ranges=None, **kw):
+    _slow_cdn(data, ranges=ranges)
+    async with AsyncTalksign(api_key=KEY, base_url=BASE) as c:
+        source = EchoFrameSource(
+            c.echo.stream(), width=32, height=32, fps=30, realtime=True, idle_url=f"{CDN}/idle.mp4?sig=1", **kw
+        )
+        source.start()
+        n = 0
+        async for f in source:
+            if not (f > 250).all():
+                break
+            n += 1
+            assert n < 300
+        await source.aclose()
+    return n, f
+
+
+@pytest.mark.parametrize("kind", ["fs", "end"])
+@respx.mock
+async def test_idle_first_frame_shows_before_download_finishes(big_idle, kind):
+    data = big_idle[kind]
+    ranges: list = []
+    full_s = (len(data) / 8192) * 0.03
+    n, frame = await _blank_frames_before_avatar(data, ranges=ranges)
+    assert n / 30 < full_s / 3, (n, full_s)  # far sooner than the whole clip arrives
+    ref = first_frame(data, width=32, height=32)
+    assert ref is not None and np.abs(frame.astype(int) - ref.astype(int)).mean() < 8  # it is frame one
+    assert bool(ranges) == (kind == "end")  # tail Range request only when moov is at the end
+
+
+@respx.mock
+async def test_poster_bytes_shown_from_first_frame(clips):
+    _slow_cdn(clips["idle"], delay=0.5)
+    async with AsyncTalksign(api_key=KEY, base_url=BASE) as c:
+        source = EchoFrameSource(c.echo.stream(), width=32, height=32, realtime=True, poster=clips["red"])
+        first = await take(source, 1)
+        await source.aclose()
+    assert color_of(first[0]) == "red"
+
+
+@respx.mock
+async def test_realtime_first_frame_not_blank_when_idle_cached(clips):
+    mock_cdn(clips)
+    async with AsyncTalksign(api_key=KEY, base_url=BASE) as c:
+        source = EchoFrameSource(c.echo.stream(), width=32, height=32, realtime=True, idle_url=f"{CDN}/idle.mp4")
+        source.start()
+        await asyncio.sleep(0.2)  # session start -> first frame: the idle fetch already ran
+        first = await take(source, 1)
+        await source.aclose()
+    assert color_of(first[0]) == "black"

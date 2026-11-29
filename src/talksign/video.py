@@ -37,10 +37,12 @@ if TYPE_CHECKING:
 else:
     Frame = Any
 
-__all__ = ["ClipCache", "EchoFrameSource", "Frame", "decode_clip"]
+__all__ = ["ClipCache", "EchoFrameSource", "Frame", "decode_clip", "first_frame"]
 
 _EPS = 1e-6
 _BATCH = 6
+_POSTER_STEP = 24 * 1024  # retry the first-frame decode every ~24 KB of a progressive idle download
+_TAIL_BYTES = 256 * 1024  # Range-fetched tail of a non-faststart idle clip (holds its moov)
 
 
 # ----------------------------------------------------------------------------
@@ -106,6 +108,46 @@ def decode_clip(
                 target += step
     finally:
         container.close()
+
+
+def first_frame(
+    data: bytes, *, width: int, height: int, background: tuple[int, int, int] = (255, 255, 255)
+) -> Frame | None:
+    """Decodes only the first frame of a clip or image (fitted into ``width x height``), or ``None``.
+
+    Works on a partial download when the MP4's ``moov`` atom is at the front (``+faststart``). Blocking.
+    """
+    try:
+        container = av.open(io.BytesIO(data), mode="r")
+    except Exception:  # noqa: BLE001 - partial/unknown data: not decodable yet
+        return None
+    try:
+        for fr in container.decode(video=0):
+            return _fit(fr, width, height, background)
+    except Exception:  # noqa: BLE001
+        return None
+    finally:
+        with contextlib.suppress(Exception):
+            container.close()
+    return None
+
+
+def _moov_at_end(head: bytes) -> bool:
+    """True when the top-level MP4 boxes in ``head`` reach ``mdat`` before any ``moov`` (no faststart)."""
+    pos = 0
+    while pos + 8 <= len(head):
+        size = int.from_bytes(head[pos : pos + 4], "big")
+        kind = head[pos + 4 : pos + 8]
+        if kind == b"moov":
+            return False
+        if kind == b"mdat":
+            return True
+        if size == 1 and pos + 16 <= len(head):
+            size = int.from_bytes(head[pos + 8 : pos + 16], "big")
+        if size < 8:
+            return False
+        pos += size
+    return False
 
 
 def _next_batch(it: Iterator[Frame], n: int) -> list[Frame]:
@@ -289,7 +331,12 @@ class EchoFrameSource:
     ``async for frame in source`` yields one ``numpy`` array per frame (``height x width x 3`` ``uint8``) at
     ``fps`` frames per second (paced in real time when ``realtime=True``; as fast as possible otherwise).
     Text goes in with :meth:`push_text` / :meth:`flush`; :meth:`interrupt` stops signing at once and
-    crossfades back to the idle loop. Before the avatar's idle clip is known, frames show ``background``.
+    crossfades back to the idle loop.
+
+    Start-up: call :meth:`start` (or just begin iterating) as early as possible. The idle clip is fetched as soon
+    as its URL is known and its first frame is shown as a still while the rest downloads, so the avatar appears
+    almost at once. ``poster`` (image/clip bytes, an RGB array, or a URL) is shown from the very first frame.
+    Before any of that is known, frames show ``background``.
     """
 
     def __init__(
@@ -306,6 +353,7 @@ class EchoFrameSource:
         cache_items: int = 32,
         cache_bytes: int = 128 * 1024 * 1024,
         idle_url: str | None = None,
+        poster: bytes | str | Frame | None = None,
         http_client: httpx.AsyncClient | None = None,
     ) -> None:
         if width < 2 or height < 2 or fps <= 0:
@@ -332,6 +380,20 @@ class EchoFrameSource:
         self._blank: Frame = np.empty((self.height, self.width, 3), dtype=np.uint8)
         self._blank[:, :] = background
         self._last: Frame = self._blank
+        self._poster: Frame | None = None
+        self._poster_task: asyncio.Task[None] | None = None
+        self._poster_url: str | None = None
+        if isinstance(poster, str):
+            self._poster_url = poster
+        elif isinstance(poster, (bytes, bytearray, memoryview)):
+            self._poster = first_frame(bytes(poster), width=self.width, height=self.height, background=background)
+        elif poster is not None:
+            arr = np.asarray(poster, dtype=np.uint8)
+            if arr.shape != (self.height, self.width, 3):
+                raise ValueError(f"poster array must be {self.height}x{self.width}x3 RGB")
+            self._poster = arr
+        if self._poster is not None:
+            self._last = self._poster
         self._fade_from: Frame | None = None
         self._fade_left = 0
         self._hold = 0
@@ -349,6 +411,20 @@ class EchoFrameSource:
         return cls(client.echo.stream(avatar=avatar, language=language), **kwargs)
 
     # -- control ---------------------------------------------------------------
+    def start(self) -> None:
+        """Starts the stream's idle-loop lookup and the idle clip download now (needs a running loop).
+
+        Idempotent; iteration calls it too. Call it at session start, before the first reply.
+        """
+        if self._closed:
+            return
+        self._ensure_events()
+        loop = asyncio.get_running_loop()
+        if self._poster_url is not None and self._poster is None and self._poster_task is None:
+            self._poster_task = loop.create_task(self._fetch_poster(self._poster_url))
+        if self._idle_url is not None and self._idle_task is None:
+            self._kick_idle()
+
     @property
     def is_signing(self) -> bool:
         """True while a word is playing or queued."""
@@ -387,8 +463,11 @@ class EchoFrameSource:
             self._word = None
         if self._idle_reader is not None:
             self._idle_reader.close()
-        if self._idle_task is not None:
-            self._idle_task.cancel()
+        for t in (self._idle_task, self._poster_task):
+            if t is not None:
+                t.cancel()
+                with contextlib.suppress(BaseException):
+                    await t
         await self.cache.aclose()
         if self._own_http:
             await self._http.aclose()
@@ -406,7 +485,7 @@ class EchoFrameSource:
     async def __anext__(self) -> Frame:
         if self._closed:
             raise StopAsyncIteration
-        self._ensure_events()
+        self.start()
         if self.realtime:
             await self._pace()
         frame = await self._next_frame()
@@ -464,6 +543,87 @@ class EchoFrameSource:
         if self._idle_reader is not None:
             self._idle_reader.close()
             self._idle_reader = None
+        with contextlib.suppress(RuntimeError):  # no running loop: fetched lazily on the first frame
+            asyncio.get_running_loop()
+            self._kick_idle()
+
+    def _kick_idle(self) -> None:
+        if self._idle_url is not None and self._idle_task is None and not self._closed:
+            task = asyncio.get_running_loop().create_task(self._fetch_idle(self._idle_url))
+            task.add_done_callback(_consume_exception)
+            self._idle_task = task
+
+    def _want_poster(self) -> bool:
+        return self._poster is None and self._poster_url is None
+
+    def _set_poster(self, frame: Frame | None) -> None:
+        if frame is not None and self._poster is None:
+            self._poster = frame
+
+    async def _fetch_poster(self, url: str) -> None:
+        try:
+            data = await self.cache.get(url)
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001 - best effort
+            return
+        self._set_poster(await asyncio.to_thread(first_frame, data, **self._still_opts()))
+
+    def _still_opts(self) -> dict[str, Any]:
+        return {"width": self.width, "height": self.height, "background": self.background}
+
+    async def _poster_from_tail(self, url: str, total: int, head: bytearray) -> None:
+        try:
+            start = max(0, total - _TAIL_BYTES)
+            resp = await self._http.get(url, headers={"Range": f"bytes={start}-{total - 1}"})
+            if resp.status_code != 206 or len(resp.content) != total - start:
+                return
+            tail = resp.content
+            for _ in range(40):  # bounded: a moov bigger than the tail never decodes this way
+                if not self._want_poster():
+                    break
+                sparse = bytearray(total)  # head + tail, zeros between: enough to decode frame one
+                have = bytes(head)
+                sparse[: len(have)] = have
+                sparse[start:] = tail
+                self._set_poster(await asyncio.to_thread(first_frame, bytes(sparse), **self._still_opts()))
+                if self._want_poster():
+                    await asyncio.sleep(0.05)  # head too short yet: retry as more arrives
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001 - best effort; the full download still lands
+            return
+
+    async def _fetch_idle(self, url: str) -> bytes:
+        """Downloads the idle clip progressively; its first frame becomes the poster as soon as it decodes."""
+        if url in self.cache:
+            data = await self.cache.get(url)
+            if self._want_poster():
+                self._set_poster(await asyncio.to_thread(first_frame, data, **self._still_opts()))
+            return data
+        buf = bytearray()
+        tried = 0
+        tail_task: asyncio.Task[None] | None = None
+        async with self._http.stream("GET", url) as resp:
+            resp.raise_for_status()
+            total = int(resp.headers.get("content-length") or 0)
+            async for chunk in resp.aiter_bytes():
+                buf += chunk
+                if not self._want_poster() or len(buf) - tried < _POSTER_STEP:
+                    continue
+                tried = len(buf)
+                if tail_task is None and total > len(buf) and _moov_at_end(bytes(buf)):
+                    # moov at the end: one small Range request for the tail lets the head decode now
+                    tail_task = asyncio.get_running_loop().create_task(self._poster_from_tail(url, total, buf))
+                elif tail_task is None:
+                    self._set_poster(await asyncio.to_thread(first_frame, bytes(buf), **self._still_opts()))
+        if tail_task is not None and not tail_task.done():
+            tail_task.cancel()
+        data = bytes(buf)
+        self.cache._put(ClipCache.key(url), data)
+        if self._want_poster():  # moov at the end (no faststart): only decodable once complete
+            self._set_poster(await asyncio.to_thread(first_frame, data, **self._still_opts()))
+        return data
 
     def _drop_words(self) -> None:
         while self._queue:
@@ -602,18 +762,19 @@ class EchoFrameSource:
             if idle and idle.get("url") and self._idle_url is None:
                 self._set_idle(idle["url"])
         if self._idle_url is None:
-            return self._last if self._last is not self._blank else self._blank
+            return self._still()
         if self._idle_task is None:
-            self._idle_task = asyncio.get_running_loop().create_task(self.cache.get(self._idle_url))
+            self._kick_idle()
+        assert self._idle_task is not None
         if not self._idle_task.done():
             if not self.realtime:
                 await asyncio.wait({self._idle_task})
                 return await self._idle_frame()
-            return self._last
+            return self._still()
         if self._idle_task.cancelled() or self._idle_task.exception() is not None:
             self._idle_task = None
             self._idle_url = None
-            return self._last
+            return self._still()
         for _ in range(2):
             if self._idle_reader is None:
                 self._idle_reader = _Reader(self._idle_task.result(), self._opts, start_s=None, end_s=None, speed=1.0)
@@ -622,4 +783,10 @@ class EchoFrameSource:
                 return frame
             self._idle_reader.close()
             self._idle_reader = None  # loop the idle clip
+        return self._last
+
+    def _still(self) -> Frame:
+        """What to show while the idle loop is not playable yet: the last frame, else the poster, else background."""
+        if self._last is self._blank and self._poster is not None:
+            return self._poster
         return self._last

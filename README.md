@@ -129,7 +129,9 @@ async for frame in source:  # numpy uint8 array (720, 1280, 3), RGB, at 30 FPS
 
 It loops the idle clip while nothing is signing, crossfades between clips (150 ms), downloads clips with bounded
 concurrency and an LRU cache, and decodes in a worker thread. `source.interrupt()` returns to idle at once.
-The idle loop is fetched at start (free), so the avatar is visible from the first frame. With `realtime=False`
+Call `source.start()` at session start (iterating also starts it): the idle loop is looked up and downloaded at
+once, and its first frame is shown as a still while the rest arrives (about 0.25 s instead of ~2.9 s in offline
+tests). Pass `poster=` (image/clip bytes, an RGB array or a URL) to show the avatar from the very first frame. With `realtime=False`
 (offline rendering) frames are produced as fast as possible and never padded with idle/background frames while a
 sentence is still being fetched or downloaded.
 
