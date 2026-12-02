@@ -288,7 +288,7 @@ class Jobs(_Sync):
         timeout: float | None = None,
         **fields: Any,
     ) -> Job:
-        """Queue an async job (``sign_video``, ``captions`` or ``sign_morph``). Other fields go in the body."""
+        """Queue an async job (``sign_video``, ``captions`` or ``morph``). Other fields go in the body."""
         return cast(
             Job,
             self._client.request(

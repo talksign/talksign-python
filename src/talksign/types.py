@@ -52,7 +52,7 @@ __all__ = [
     "Warning",
 ]
 
-JobType = Literal["sign_video", "captions", "sign_morph"]
+JobType = Literal["sign_video", "captions", "morph"]
 JobStatus = Literal["queued", "processing", "succeeded", "failed", "canceled"]
 
 
