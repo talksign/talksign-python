@@ -96,8 +96,8 @@ Options of `echo.stream(...)`:
 ## Avatars and their idle loop
 
 ```python
-avatar = client.avatars.get("arthur")       # free
-idle = avatar["data"]["idle"]               # {"url": ..., "expires_at": ...} or None
+avatar = client.avatars.get("arthur")  # free
+idle = avatar["data"]["idle"]  # {"url": ..., "expires_at": ...} or None
 ```
 
 Every avatar from `avatars.list()` / `avatars.get()` carries `idle`, a short-lived signed URL of its idle loop.
