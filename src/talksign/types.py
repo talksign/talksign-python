@@ -36,8 +36,6 @@ __all__ = [
     "ModelsResponse",
     "RealtimeData",
     "RealtimeResponse",
-    "SpeechToSpeechData",
-    "SpeechToSpeechResponse",
     "StudioData",
     "StudioResponse",
     "Upload",
@@ -218,18 +216,6 @@ class AvatarQualityResult(TypedDict, total=False):
 class DeleteResponse(TypedDict, total=False):
     success: bool
     message: str
-
-
-class SpeechToSpeechData(TypedDict, total=False):
-    translatedText: str
-    fromLang: str | None
-    toLang: str
-
-
-class SpeechToSpeechResponse(TypedDict, total=False):
-    success: bool
-    data: SpeechToSpeechData
-    usage: Usage
 
 
 class ModelOption(TypedDict, total=False):

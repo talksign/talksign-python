@@ -23,7 +23,6 @@ from .types import (
     Meeting,
     ModelsResponse,
     RealtimeResponse,
-    SpeechToSpeechResponse,
     StudioResponse,
     Upload,
     UsageList,
@@ -204,35 +203,6 @@ class SignToSpeech(_Sync):
 
     def create(self, video: FileInput | None = None, **fields: Any) -> dict[str, Any]:
         return cast(dict[str, Any], self._client.request(r.sign_to_speech(video, fields)))
-
-
-class SpeechToSpeech(_Sync):
-    def create(
-        self,
-        text: str,
-        *,
-        to_lang: str,
-        from_lang: str | None = None,
-        model: str | None = None,
-        duration_seconds: float | None = None,
-        idempotency_key: str | None = None,
-        timeout: float | None = None,
-    ) -> SpeechToSpeechResponse:
-        """Translate text between spoken languages."""
-        return cast(
-            SpeechToSpeechResponse,
-            self._client.request(
-                r.speech_to_speech(
-                    text,
-                    to_lang=to_lang,
-                    from_lang=from_lang,
-                    model=model,
-                    duration_seconds=duration_seconds,
-                    idempotency_key=idempotency_key,
-                    timeout=timeout,
-                )
-            ),
-        )
 
 
 class VoiceResource(_Sync):
@@ -570,34 +540,6 @@ class AsyncAvatars(_Async):
 class AsyncSignToSpeech(_Async):
     async def create(self, video: FileInput | None = None, **fields: Any) -> dict[str, Any]:
         return cast(dict[str, Any], await self._client.request(r.sign_to_speech(video, fields)))
-
-
-class AsyncSpeechToSpeech(_Async):
-    async def create(
-        self,
-        text: str,
-        *,
-        to_lang: str,
-        from_lang: str | None = None,
-        model: str | None = None,
-        duration_seconds: float | None = None,
-        idempotency_key: str | None = None,
-        timeout: float | None = None,
-    ) -> SpeechToSpeechResponse:
-        return cast(
-            SpeechToSpeechResponse,
-            await self._client.request(
-                r.speech_to_speech(
-                    text,
-                    to_lang=to_lang,
-                    from_lang=from_lang,
-                    model=model,
-                    duration_seconds=duration_seconds,
-                    idempotency_key=idempotency_key,
-                    timeout=timeout,
-                )
-            ),
-        )
 
 
 class AsyncVoiceResource(_Async):

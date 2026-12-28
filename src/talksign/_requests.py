@@ -162,33 +162,6 @@ def sign_to_speech(video: FileInput | None, fields: Mapping[str, Any]) -> Req:
     return Req("POST", "/sign-to-speech", json=dict(fields))
 
 
-def speech_to_speech(
-    text: str,
-    *,
-    to_lang: str,
-    from_lang: str | None,
-    model: str | None,
-    duration_seconds: float | None,
-    idempotency_key: str | None,
-    timeout: float | None,
-) -> Req:
-    return Req(
-        "POST",
-        "/speech-to-speech",
-        json=clean(
-            {
-                "text": text,
-                "toLang": to_lang,
-                "fromLang": from_lang,
-                "model": model,
-                "durationSeconds": duration_seconds,
-            }
-        ),
-        idempotency_key=idempotency_key,
-        timeout=timeout,
-    )
-
-
 def voice_create(
     text: str, *, voice: str | None, response_format: str | None, idempotency_key: str | None, timeout: float | None
 ) -> Req:

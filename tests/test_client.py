@@ -145,10 +145,6 @@ def test_avatars(client, tmp_path):
 
 @respx.mock
 def test_other_resources(client):
-    respx.post(V1 + "/speech-to-speech").respond(200, json={"success": True, "data": {"translatedText": "Hola"}})
-    r = client.speech_to_speech.create("Hello", to_lang="es", from_lang="en")
-    assert r["data"]["translatedText"] == "Hola"
-
     vo = respx.post(V1 + "/voice").mock(
         side_effect=lambda req: (
             httpx.Response(200, json={"data": {"audio_base64": "AA=="}})
@@ -289,10 +285,10 @@ def test_no_retry_on_4xx_and_501(client):
 
 @respx.mock
 def test_retry_409_only_when_in_progress(client):
-    r = respx.post(V1 + "/speech-to-speech").mock(
+    r = respx.post(V1 + "/speech-to-sign/gloss").mock(
         side_effect=[envelope(409, "idempotency_in_progress"), httpx.Response(200, json={"ok": 1})]
     )
-    assert client.speech_to_speech.create("a", to_lang="es") == {"ok": 1}
+    assert client.speech_to_sign.gloss("a") == {"ok": 1}
     assert r.call_count == 2
     r2 = respx.post(V1 + "/meetings").mock(return_value=envelope(409, "meeting_already_interpreted"))
     with pytest.raises(BadRequestError):

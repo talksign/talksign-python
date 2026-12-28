@@ -16,7 +16,6 @@ from ._resources import (
     AsyncModels,
     AsyncSignToSpeech,
     AsyncSpeechToSign,
-    AsyncSpeechToSpeech,
     AsyncTokens,
     AsyncUploads,
     AsyncUsageResource,
@@ -28,7 +27,6 @@ from ._resources import (
     Models,
     SignToSpeech,
     SpeechToSign,
-    SpeechToSpeech,
     Tokens,
     Uploads,
     UsageResource,
@@ -67,7 +65,6 @@ class Talksign(SyncHTTP):
         self.speech_to_sign = SpeechToSign(self)
         self.avatars = Avatars(self)
         self.sign_to_speech = SignToSpeech(self)
-        self.speech_to_speech = SpeechToSpeech(self)
         self.voice = VoiceResource(self)
         self.jobs = Jobs(self)
         self.uploads = Uploads(self)
@@ -117,7 +114,6 @@ class AsyncTalksign(AsyncHTTP):
         self.speech_to_sign = AsyncSpeechToSign(self)
         self.avatars = AsyncAvatars(self)
         self.sign_to_speech = AsyncSignToSpeech(self)
-        self.speech_to_speech = AsyncSpeechToSpeech(self)
         self.voice = AsyncVoiceResource(self)
         self.jobs = AsyncJobs(self)
         self.uploads = AsyncUploads(self)

@@ -37,7 +37,6 @@ Async: use `AsyncTalksign` — same resources, `await` every call.
 | `speech_to_sign` | `realtime`, `create`, `studio`, `gloss`, `video` |
 | `avatars` | `list`, `get`, `create`, `delete`, `validate` |
 | `jobs` | `create`, `get`, `list`, `cancel`, `wait` |
-| `speech_to_speech` | `create` |
 | `voice` | `create` (MP3 bytes), `create_json`, `voices` |
 | `sign_to_speech` | `create` (not available in the API yet: raises `APIError` 501) |
 | `uploads`, `meetings` | `create` / `create`, `get`, `stop` |

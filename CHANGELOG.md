@@ -2,6 +2,7 @@
 
 ## 0.2.1 (unreleased)
 
+- Speech to speech is removed: the API no longer offers it.
 - Faster first avatar frame: `EchoFrameSource` starts downloading the idle clip as soon as its URL is known and
   shows the clip's first frame as a still while the rest downloads. Offline test (slow fake CDN, 0.15 s avatar
   lookup): 86 background frames (~2.9 s) before the avatar → 8 frames (~0.27 s). Works for faststart MP4s; for
