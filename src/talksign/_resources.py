@@ -121,13 +121,14 @@ class SpeechToSign(_Sync):
         language: str | None = None,
         avatar: str | None = None,
         model: str | None = None,
+        resolution: str | None = None,
         duration_seconds: float | None = None,
         config: Mapping[str, Any] | None = None,
         async_: bool = False,
         idempotency_key: str | None = None,
         timeout: float | None = None,
     ) -> StudioResponse | Job:
-        """One rendered MP4. With ``async_=True`` a :class:`Job` is returned; use ``jobs.wait``."""
+        """One rendered MP4. ``model``: ``echo-2.0`` (default) or ``echo-2.0-lite``; ``resolution``: ``720p`` (default) or ``1080p`` (Echo 2.0 only). With ``async_=True`` a :class:`Job` is returned; use ``jobs.wait``."""
         return cast(
             "StudioResponse | Job",
             self._client.request(
@@ -136,6 +137,7 @@ class SpeechToSign(_Sync):
                     language=language,
                     avatar=avatar,
                     model=model,
+                    resolution=resolution,
                     duration_seconds=duration_seconds,
                     config=config,
                     async_=async_,
@@ -463,6 +465,7 @@ class AsyncSpeechToSign(_Async):
         language: str | None = None,
         avatar: str | None = None,
         model: str | None = None,
+        resolution: str | None = None,
         duration_seconds: float | None = None,
         config: Mapping[str, Any] | None = None,
         async_: bool = False,
@@ -477,6 +480,7 @@ class AsyncSpeechToSign(_Async):
                     language=language,
                     avatar=avatar,
                     model=model,
+                    resolution=resolution,
                     duration_seconds=duration_seconds,
                     config=config,
                     async_=async_,

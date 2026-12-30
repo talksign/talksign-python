@@ -2,6 +2,7 @@
 
 ## 0.2.1 (unreleased)
 
+- Sign videos: `speech_to_sign.studio(model=..., resolution=...)`: `echo-2.0` (720p or 1080p) or `echo-2.0-lite` (720p only). API prices are now per second.
 - Speech to speech is removed: the API no longer offers it.
 - Faster first avatar frame: `EchoFrameSource` starts downloading the idle clip as soon as its URL is known and
   shows the clip's first frame as a still while the rest downloads. Offline test (slow fake CDN, 0.15 s avatar

@@ -95,6 +95,7 @@ def studio(
     language: str | None,
     avatar: str | None,
     model: str | None,
+    resolution: str | None = None,
     duration_seconds: float | None,
     config: Mapping[str, Any] | None,
     async_: bool,
@@ -105,7 +106,7 @@ def studio(
         "POST",
         "/speech-to-sign/studio",
         params={"async": True} if async_ else None,
-        json=_sign_body(text, language, avatar, model, duration_seconds, config),
+        json={**_sign_body(text, language, avatar, model, duration_seconds, config), **({"resolution": resolution} if resolution else {})},
         idempotency_key=idempotency_key,
         timeout=timeout,
     )
