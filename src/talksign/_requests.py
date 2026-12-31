@@ -89,6 +89,12 @@ def create(
     return Req("POST", "/speech-to-sign", json=body, idempotency_key=idempotency_key, timeout=timeout)
 
 
+def _with_resolution(body: dict[str, Any], resolution: str | None) -> dict[str, Any]:
+    if resolution:
+        body["resolution"] = resolution
+    return body
+
+
 def studio(
     text: str,
     *,
@@ -106,7 +112,7 @@ def studio(
         "POST",
         "/speech-to-sign/studio",
         params={"async": True} if async_ else None,
-        json={**_sign_body(text, language, avatar, model, duration_seconds, config), **({"resolution": resolution} if resolution else {})},
+        json=_with_resolution(_sign_body(text, language, avatar, model, duration_seconds, config), resolution),
         idempotency_key=idempotency_key,
         timeout=timeout,
     )

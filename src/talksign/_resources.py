@@ -128,7 +128,11 @@ class SpeechToSign(_Sync):
         idempotency_key: str | None = None,
         timeout: float | None = None,
     ) -> StudioResponse | Job:
-        """One rendered MP4. ``model``: ``echo-2.0`` (default) or ``echo-2.0-lite``; ``resolution``: ``720p`` (default) or ``1080p`` (Echo 2.0 only). With ``async_=True`` a :class:`Job` is returned; use ``jobs.wait``."""
+        """One rendered MP4.
+
+        ``model``: ``echo-2.0`` (default) or ``echo-2.0-lite``. ``resolution``: ``720p`` (default) or
+        ``1080p`` (Echo 2.0 only). With ``async_=True`` a :class:`Job` is returned; use ``jobs.wait``.
+        """
         return cast(
             "StudioResponse | Job",
             self._client.request(
