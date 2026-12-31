@@ -130,8 +130,8 @@ class SpeechToSign(_Sync):
     ) -> StudioResponse | Job:
         """One rendered MP4.
 
-        ``model``: ``echo-2.0`` (default) or ``echo-2.0-lite``. ``resolution``: ``720p`` (default) or
-        ``1080p`` (Echo 2.0 only). With ``async_=True`` a :class:`Job` is returned; use ``jobs.wait``.
+        ``model``: ``echo-2.0`` (the only sign video model). ``resolution``: ``720p`` (default) or
+        ``1080p``. With ``async_=True`` a :class:`Job` is returned; use ``jobs.wait``.
         """
         return cast(
             "StudioResponse | Job",
